@@ -2,6 +2,9 @@ namespace LifTools.Models;
 
 public class RaceInfo
 {
+    // The header line as it is in the .lif file. A split writes this line again.
+    public string Line { get; set; } = string.Empty;
+
     public string RaceNumber { get; set; } = string.Empty;
     public int Heat { get; set; }
     public int Round { get; set; }

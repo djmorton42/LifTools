@@ -60,7 +60,7 @@ public class RaceSplitServiceTests : IDisposable
         var selectedRacers = originalRace.Racers.Take(2).ToList();
         var newRaceNumber = "21C";
         var originalFilePath = Path.Combine(_tempDirectory, "21B-1-01.lif");
-        var backupFilePath = Path.Combine(_tempDirectory, "21B-1-01-original.lif");
+        var backupFilePath = Path.Combine(_tempDirectory, "originals", "21B-1-01.lif");
         
         // Create the original file first with some content
         var originalContent = "original file content";
@@ -136,69 +136,14 @@ public class RaceSplitServiceTests : IDisposable
         Assert.Equal("21C", newRaceInfo[0]); // New race number
     }
 
-    [Fact]
-    public async Task SplitRaceAsync_ShouldFormatTimesAsMinutesSeconds()
-    {
-        // Arrange
-        var originalRace = CreateTestRace();
-        var selectedRacers = originalRace.Racers.Take(2).ToList();
-        var newRaceNumber = "21C";
-        var originalFilePath = Path.Combine(_tempDirectory, "21B-1-01.lif");
-        
-        // Create the original file first
-        await File.WriteAllTextAsync(originalFilePath, "test content");
-
-        // Act
-        var (originalSplitPath, newSplitPath, backupPath) = await _service.SplitRaceAsync(
-            originalRace, selectedRacers, newRaceNumber, originalFilePath);
-
-        // Assert - Check that times are formatted as MM:SS.sss
-        var lines = await File.ReadAllLinesAsync(newSplitPath);
-        var racerLines = lines.Skip(1).ToArray(); // Skip race info line
-
-        Assert.Equal(2, racerLines.Length);
-        
-        // Check first racer's finish time format
-        var firstRacerFields = racerLines[0].Split(',');
-        var firstFinishTime = firstRacerFields[6]; // Finish time is at index 6
-        Assert.Matches(@"^\d+:\d{2}\.\d{3}$", firstFinishTime); // Should match MM:SS.sss format
-
-        // Check second racer's finish time format
-        var secondRacerFields = racerLines[1].Split(',');
-        var secondFinishTime = secondRacerFields[6]; // Finish time is at index 6
-        Assert.Matches(@"^\d+:\d{2}\.\d{3}$", secondFinishTime); // Should match MM:SS.sss format
-    }
-
     private Race CreateTestRace()
     {
-        var race = new Race
-        {
-            RaceInfo = new RaceInfo
-            {
-                RaceNumber = "21B",
-                Heat = 1,
-                Round = 1,
-                EventName = "Test Event",
-                StartTime = "10:00:00"
-            }
-        };
-
-        // Create 5 test racers with different positions and lanes
+        // FinishLynx lines for 5 racers: place i, ID i, lane i.
+        var lines = new List<string> { "21B,1,1,Test Event,,,,,,,10:00:00" };
         for (int i = 1; i <= 5; i++)
         {
-            race.Racers.Add(new Racer
-            {
-                Position = new Position(i.ToString()),
-                RacerId = i,
-                LineNumber = i,
-                FirstName = $"First{i}",
-                LastName = $"Last{i}",
-                Affiliation = $"Club{i}",
-                FinishTimeRaw = (50.0 + i).ToString("F3"),
-                License = $"L{i:D3}"
-            });
+            lines.Add($"{i},{i},{i},Last{i},First{i},Club{i},5{i}.000,L{i:D3},,,,,,,,,,");
         }
-
-        return race;
+        return new LifParserService(new StaticDataProvider(lines)).ParseRaceAsync().GetAwaiter().GetResult();
     }
 }

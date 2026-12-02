@@ -16,12 +16,21 @@ public class SplitResult
     public string NewContent { get; set; } = string.Empty;
 }
 
+// A split writes the files that FinishLynx would have written for the two races.
+// Each line is the line from the original file. Only the fields that the split changes are replaced:
+// the place, the lane in the new race, and the race number in the header of the new race.
 public class RaceSplitService
 {
+    public const string BackupFolderName = "originals";
+
+    // FinishLynx writes UTF-8 without a byte order mark, with CRLF after each line.
+    private static readonly Encoding LifEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    private const string LifLineEnding = "\r\n";
+
     public SplitResult GenerateSplitContent(
-        Race originalRace, 
-        List<Racer> selectedRacers, 
-        string newRaceNumber, 
+        Race originalRace,
+        List<Racer> selectedRacers,
+        string newRaceNumber,
         string originalFilePath)
     {
         if (originalRace == null) throw new ArgumentNullException(nameof(originalRace));
@@ -35,248 +44,95 @@ public class RaceSplitService
         var extension = Path.GetExtension(originalFileName);
 
         // Extract race number from filename (e.g., "21B-1-01" -> "21B")
-        var parts = fileNameWithoutExtension.Split('-');
-        if (parts.Length < 1)
-        {
-            throw new ArgumentException("Invalid file name format", nameof(originalFilePath));
-        }
+        var currentRaceNumber = fileNameWithoutExtension.Split('-')[0];
 
-        var currentRaceNumber = parts[0];
+        var remainingRacers = originalRace.Racers.Except(selectedRacers).ToList();
 
-        // Create file names (without -split suffix, using standard naming convention)
-        var originalSplitFileName = $"{currentRaceNumber}-1-01{extension}";
-        var newSplitFileName = $"{newRaceNumber}-1-01{extension}";
-
-        var originalSplitFilePath = Path.Combine(directory, originalSplitFileName);
-        var newSplitFilePath = Path.Combine(directory, newSplitFileName);
-
-        // Create the split races
-        var originalSplitRace = CreateSplitRace(originalRace, selectedRacers, false);
-        var newSplitRace = CreateSplitRace(originalRace, selectedRacers, true);
-
-        // Update race numbers
-        originalSplitRace.RaceInfo.RaceNumber = currentRaceNumber;
-        newSplitRace.RaceInfo.RaceNumber = newRaceNumber;
-
-        // Generate content
-        var originalContent = GenerateRaceContent(originalSplitRace);
-        var newContent = GenerateRaceContent(newSplitRace);
+        // FinishLynx writes the race number without leading zeros in the header: 05F-1-01.lif has "5F".
+        var newHeader = ReplaceFirstFields(originalRace.RaceInfo.Line, newRaceNumber.TrimStart('0'));
 
         return new SplitResult
         {
-            OriginalFilePath = originalSplitFilePath,
-            NewFilePath = newSplitFilePath,
-            OriginalContent = originalContent,
-            NewContent = newContent
+            OriginalFilePath = Path.Combine(directory, $"{currentRaceNumber}-1-01{extension}"),
+            NewFilePath = Path.Combine(directory, $"{newRaceNumber}-1-01{extension}"),
+            OriginalContent = GenerateRaceContent(originalRace.RaceInfo.Line, remainingRacers, renumberLanes: false),
+            NewContent = GenerateRaceContent(newHeader, selectedRacers, renumberLanes: true)
         };
     }
 
     public async Task<(string originalFilePath, string newFilePath, string backupFilePath)> SplitRaceAsync(
-        Race originalRace, 
-        List<Racer> selectedRacers, 
-        string newRaceNumber, 
+        Race originalRace,
+        List<Racer> selectedRacers,
+        string newRaceNumber,
         string originalFilePath)
     {
         var result = GenerateSplitContent(originalRace, selectedRacers, newRaceNumber, originalFilePath);
-        
-        // Step 1: Copy the original file to {original_file_name}-original.lif
-        var directory = Path.GetDirectoryName(originalFilePath) ?? string.Empty;
-        var originalFileName = Path.GetFileName(originalFilePath);
-        var fileNameWithoutExtension = Path.GetFileNameWithoutExtension(originalFileName);
-        var extension = Path.GetExtension(originalFileName);
-        var backupFilePath = Path.Combine(directory, $"{fileNameWithoutExtension}-original{extension}");
-        
-        File.Copy(originalFilePath, backupFilePath, overwrite: true);
-        
-        // Step 2: Write the remaining current racers to {current_race_number}-1-01.lif
-        await File.WriteAllTextAsync(result.OriginalFilePath, result.OriginalContent, Encoding.UTF8);
-        
-        // Step 3: Write the racers being split out to {new_race_number}-1-01.lif
-        await File.WriteAllTextAsync(result.NewFilePath, result.NewContent, Encoding.UTF8);
+
+        // FinishLynx leaves one file per race in the folder. So the selected file moves to a subfolder.
+        var backupFilePath = GetBackupFilePath(originalFilePath);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(backupFilePath)!);
+        File.Move(originalFilePath, backupFilePath);
+
+        await File.WriteAllTextAsync(result.OriginalFilePath, result.OriginalContent, LifEncoding);
+        await File.WriteAllTextAsync(result.NewFilePath, result.NewContent, LifEncoding);
 
         return (result.OriginalFilePath, result.NewFilePath, backupFilePath);
     }
 
-    private Race CreateSplitRace(Race originalRace, List<Racer> selectedRacers, bool includeSelected)
+    // originals/18B-1-01.lif, then originals/18B-1-01_2.lif, 18B-1-01_3.lif, ...
+    // A race can be split more than once. Every earlier version is kept.
+    public static string GetBackupFilePath(string originalFilePath)
     {
-        var splitRace = new Race
+        var backupDirectory = Path.Combine(Path.GetDirectoryName(originalFilePath) ?? string.Empty, BackupFolderName);
+        var name = Path.GetFileNameWithoutExtension(originalFilePath);
+        var extension = Path.GetExtension(originalFilePath);
+
+        var backupFilePath = Path.Combine(backupDirectory, name + extension);
+        for (var number = 2; File.Exists(backupFilePath); number++)
         {
-            RaceInfo = new RaceInfo
-            {
-                RaceNumber = originalRace.RaceInfo.RaceNumber,
-                Heat = originalRace.RaceInfo.Heat,
-                Round = originalRace.RaceInfo.Round,
-                EventName = originalRace.RaceInfo.EventName,
-                Unused1 = originalRace.RaceInfo.Unused1,
-                Unused2 = originalRace.RaceInfo.Unused2,
-                Unused3 = originalRace.RaceInfo.Unused3,
-                Unused4 = originalRace.RaceInfo.Unused4,
-                Unused5 = originalRace.RaceInfo.Unused5,
-                Unused6 = originalRace.RaceInfo.Unused6,
-                StartTime = originalRace.RaceInfo.StartTime
-            }
-        };
-
-        // Filter racers based on whether we want selected or unselected
-        var racersToInclude = includeSelected 
-            ? selectedRacers.ToList() 
-            : originalRace.Racers.Except(selectedRacers).ToList();
-
-        // Sort racers: numeric positions first (sorted numerically), then alpha codes (sorted alphabetically)
-        racersToInclude.Sort((a, b) =>
-        {
-            var aIsNumeric = a.Position.IsNumeric;
-            var bIsNumeric = b.Position.IsNumeric;
-            
-            // If both are numeric, sort numerically
-            if (aIsNumeric && bIsNumeric)
-            {
-                return int.Parse(a.Position.Value).CompareTo(int.Parse(b.Position.Value));
-            }
-            
-            // If both are alpha codes, sort alphabetically
-            if (!aIsNumeric && !bIsNumeric)
-            {
-                return string.Compare(a.Position.Value, b.Position.Value, StringComparison.OrdinalIgnoreCase);
-            }
-            
-            // Numeric positions come before alpha codes
-            return aIsNumeric ? -1 : 1;
-        });
-
-        // Update positions and lane numbers
-        UpdatePositionsAndLanes(racersToInclude, includeSelected);
-
-        splitRace.Racers.AddRange(racersToInclude);
-
-        return splitRace;
-    }
-
-    private void UpdatePositionsAndLanes(List<Racer> racers, bool includeSelected)
-    {
-        for (int i = 0; i < racers.Count; i++)
-        {
-            var racer = racers[i];
-            
-            // Check if position is an alpha code (like DNS, DNF, etc.) - these should never change
-            if (!racer.Position.IsNumeric)
-            {
-                // Alpha codes should never be changed, regardless of split operation
-                // Only update lane numbers for the new split file
-                if (includeSelected)
-                {
-                    racer.LineNumber = i + 1;
-                }
-                continue;
-            }
-            
-            // Update position to be sequential starting from 1 (only for numeric positions)
-            racer.Position = new Position((i + 1).ToString());
-            
-            // Only update lane numbers for the new split file (includeSelected = true)
-            // For the original file (includeSelected = false), keep original lane numbers
-            if (includeSelected)
-            {
-                racer.LineNumber = i + 1;
-            }
+            backupFilePath = Path.Combine(backupDirectory, $"{name}_{number}{extension}");
         }
+        return backupFilePath;
     }
 
-    private string GenerateRaceContent(Race race)
+    private static string GenerateRaceContent(string header, List<Racer> racers, bool renumberLanes)
     {
-        var lines = new List<string>();
+        // Numeric places first (by place), then codes such as DNF and DNS (alphabetically).
+        var ordered = racers
+            .OrderBy(r => r.Position.IsNumeric ? 0 : 1)
+            .ThenBy(r => r.Position.IsNumeric ? int.Parse(r.Position.Value) : 0)
+            .ThenBy(r => r.Position.Value, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        // Add race info line
-        var raceInfoLine = CreateRaceInfoLine(race.RaceInfo);
-        lines.Add(raceInfoLine);
-
-        // Add racer lines
-        foreach (var racer in race.Racers)
+        var lines = new List<string> { header };
+        for (var i = 0; i < ordered.Count; i++)
         {
-            var racerLine = CreateRacerLine(racer);
-            lines.Add(racerLine);
+            var racer = ordered[i];
+            var place = racer.Position.IsNumeric ? NewPlace(racer, ordered) : racer.Position.Value;
+            var lane = renumberLanes ? (i + 1).ToString() : null;
+            lines.Add(ReplaceFirstFields(racer.Line, place, null, lane));
         }
 
-        return string.Join(Environment.NewLine, lines);
+        return string.Concat(lines.Select(line => line + LifLineEnding));
     }
 
-    private string CreateRaceInfoLine(RaceInfo raceInfo)
+    // 1 + the number of racers placed ahead. Tied racers keep the same place: 1, 2, 2, 4.
+    private static string NewPlace(Racer racer, List<Racer> racers)
     {
-        var fields = new[]
-        {
-            raceInfo.RaceNumber,
-            raceInfo.Heat.ToString(),
-            raceInfo.Round.ToString(),
-            raceInfo.EventName,
-            raceInfo.Unused1,
-            raceInfo.Unused2,
-            raceInfo.Unused3,
-            raceInfo.Unused4,
-            raceInfo.Unused5,
-            raceInfo.Unused6,
-            raceInfo.StartTime
-        };
-
-        return string.Join(",", fields.Select(EscapeCsvField));
+        var place = int.Parse(racer.Position.Value);
+        return (1 + racers.Count(r => r.Position.IsNumeric && int.Parse(r.Position.Value) < place)).ToString();
     }
 
-    private string CreateRacerLine(Racer racer)
+    // Replaces the first fields of a line. A null value keeps the field.
+    // FinishLynx never quotes the race number, place, ID or lane, so a split on commas is safe.
+    private static string ReplaceFirstFields(string line, params string?[] values)
     {
-        var fields = new[]
+        var fields = line.Split(',', values.Length + 1);
+        for (var i = 0; i < values.Length && i < fields.Length; i++)
         {
-            racer.Position.Value,
-            racer.RacerId.ToString(),
-            racer.LineNumber.ToString(),
-            racer.LastName,
-            racer.FirstName,
-            racer.Affiliation,
-            FormatTimeForSplit(racer.FinishTimeRaw),
-            racer.License,
-            racer.DeltaTime,
-            racer.ReacTime,
-            racer.Splits,
-            racer.RaceStartTime,
-            racer.Unused1,
-            racer.Unused2,
-            racer.Unused3,
-            racer.Unused4,
-            racer.Unused5
-        };
-
-        return string.Join(",", fields.Select(EscapeCsvField));
-    }
-
-    private string EscapeCsvField(string field)
-    {
-        if (string.IsNullOrEmpty(field))
-            return string.Empty;
-
-        // If field contains comma, quote, or newline, wrap in quotes and escape quotes
-        if (field.Contains(',') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
-        {
-            return $"\"{field.Replace("\"", "\"\"")}\"";
+            fields[i] = values[i] ?? fields[i];
         }
-
-        return field;
-    }
-
-    private string FormatTimeForSplit(string rawSecondsString)
-    {
-        if (string.IsNullOrEmpty(rawSecondsString))
-        {
-            return rawSecondsString;
-        }
-        
-        // Try to parse the raw seconds
-        if (double.TryParse(rawSecondsString, out double totalSeconds))
-        {
-            int minutes = (int)(totalSeconds / 60);
-            double seconds = totalSeconds % 60;
-            
-            // Always format as MM:SS.sss, even for times under 1 minute
-            return $"{minutes}:{seconds:00.000}";
-        }
-        
-        return rawSecondsString; // Return original if parsing fails
+        return string.Join(",", fields);
     }
 }

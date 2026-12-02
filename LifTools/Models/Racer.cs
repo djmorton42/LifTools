@@ -7,6 +7,9 @@ public class Racer : IComparable<Racer>, INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    // The line as it is in the .lif file. A split writes this line again.
+    public string Line { get; set; } = string.Empty;
+
     public Position Position { get; set; } = new Position(string.Empty);
     public int RacerId { get; set; }
     public int LineNumber { get; set; }
