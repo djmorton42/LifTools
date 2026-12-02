@@ -68,6 +68,7 @@ public class LifParserService
 
         return new RaceInfo
         {
+            Line = line,
             RaceNumber = record.RaceNumber ?? string.Empty,
             Heat = int.TryParse(record.Heat, out var heat) ? heat : 0,
             Round = int.TryParse(record.Round, out var round) ? round : 0,
@@ -109,6 +110,7 @@ public class LifParserService
         var formattedTime = FormatTime(rawTime);
         return new Racer
         {
+            Line = line,
             Position = new Position(record.Position ?? string.Empty),
             RacerId = int.TryParse(record.RacerId, out var racerId) ? racerId : 0,
             LineNumber = int.TryParse(record.LineNumber, out var lineNumber) ? lineNumber : 0,

@@ -243,7 +243,7 @@ public partial class MainWindowViewModel : ViewModelBase
                 // Show success message
                 var originalFileName = Path.GetFileName(originalFilePath);
                 var newFileName = Path.GetFileName(newFilePath);
-                var backupFileName = Path.GetFileName(backupFilePath);
+                var backupFileName = Path.GetRelativePath(Path.GetDirectoryName(originalFilePath) ?? string.Empty, backupFilePath);
                 var message = $"Split completed successfully!\n\nFiles created:\n• {backupFileName} (backup)\n• {originalFileName}\n• {newFileName}";
                 
                 await ShowMessageAsync(mainWindow, "Split Complete", message);

@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LifTools.Models;
+using LifTools.Services;
 
 namespace LifTools.ViewModels;
 
@@ -85,7 +86,7 @@ public partial class SplitDialogViewModel : ObservableObject
 
             OriginalFileName = $"{currentRaceNumber}-1-01{extension}";
             NewFileName = $"{newRaceNumber}-1-01{extension}";
-            BackupFileName = $"{fileNameWithoutExtension}-original{extension}";
+            BackupFileName = Path.GetRelativePath(directory, RaceSplitService.GetBackupFilePath(_originalFilePath));
         }
     }
 

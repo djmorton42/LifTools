@@ -211,7 +211,7 @@ public class RealLifFileSplitTests : IDisposable
 
         // Read original file content before split
         var originalContent = await File.ReadAllTextAsync(_testLifFilePath);
-        var backupFilePath = Path.Combine(Path.GetDirectoryName(_testLifFilePath) ?? string.Empty, "18B-1-01-original.lif");
+        var backupFilePath = Path.Combine(Path.GetDirectoryName(_testLifFilePath) ?? string.Empty, "originals", "18B-1-01.lif");
 
         // Act
         await _service.SplitRaceAsync(

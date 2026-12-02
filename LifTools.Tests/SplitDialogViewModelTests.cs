@@ -38,15 +38,39 @@ public class SplitDialogViewModelTests
         // Assert
         Assert.Equal("21B-1-01.lif", viewModel.OriginalFileName);
         Assert.Equal("21C-1-01.lif", viewModel.NewFileName);
-        Assert.Equal("21B-1-01-original.lif", viewModel.BackupFileName);
+        Assert.Equal(Path.Combine("originals", "21B-1-01.lif"), viewModel.BackupFileName);
         
         // Verify no path separators are included
         Assert.DoesNotContain(Path.DirectorySeparatorChar.ToString(), viewModel.OriginalFileName);
         Assert.DoesNotContain(Path.DirectorySeparatorChar.ToString(), viewModel.NewFileName);
-        Assert.DoesNotContain(Path.DirectorySeparatorChar.ToString(), viewModel.BackupFileName);
         Assert.DoesNotContain(Path.AltDirectorySeparatorChar.ToString(), viewModel.OriginalFileName);
         Assert.DoesNotContain(Path.AltDirectorySeparatorChar.ToString(), viewModel.NewFileName);
-        Assert.DoesNotContain(Path.AltDirectorySeparatorChar.ToString(), viewModel.BackupFileName);
+    }
+
+    [Fact]
+    public void SplitDialogViewModel_WhenBackupExists_ShouldShowNextBackupName()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        Directory.CreateDirectory(Path.Combine(folder, "originals"));
+        File.WriteAllText(Path.Combine(folder, "originals", "21B-1-01.lif"), "earlier split");
+        try
+        {
+            var selectedRacers = new List<Racer> { new Racer { Position = new Position("1") } };
+            var originalRace = new Race
+            {
+                RaceInfo = new RaceInfo { RaceNumber = "21B" },
+                Racers = selectedRacers.Concat(new[] { new Racer { Position = new Position("2") } }).ToList()
+            };
+            var viewModel = new SplitDialogViewModel(selectedRacers, originalRace, Path.Combine(folder, "21B-1-01.lif"));
+
+            viewModel.NewRaceNumber = "21C";
+
+            Assert.Equal(Path.Combine("originals", "21B-1-01_2.lif"), viewModel.BackupFileName);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
     }
 
     [Fact]
